@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
 import { toggleReviewErrorResolved } from "@/lib/actions";
 import { AdminHeader } from "@/components/admin/header";
+import { UrlCell } from "@/components/admin/url-cell";
 import { AlertTriangle } from "lucide-react";
 
 function formatDate(d: Date) {
@@ -182,15 +183,7 @@ export default async function AdminErrorsPage({
                     </Td>
                     <Td>
                       {row.portfolioUrl ? (
-                        <a
-                          href={row.portfolioUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="max-w-xs truncate underline-offset-4 hover:underline"
-                          style={{ color: "var(--on-surface)" }}
-                        >
-                          {row.portfolioUrl.replace(/^https?:\/\//, "")}
-                        </a>
+                        <UrlCell url={row.portfolioUrl} />
                       ) : (
                         <span style={{ color: "var(--on-surface-variant)" }}>
                           —
@@ -199,7 +192,7 @@ export default async function AdminErrorsPage({
                     </Td>
                     <Td>
                       <span
-                        className="whitespace-pre-wrap text-[13px]"
+                        className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]"
                         style={{ color: "var(--on-surface)" }}
                       >
                         {row.message}

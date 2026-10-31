@@ -3,13 +3,16 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
 import { getMonthlyBudget } from "@/lib/limits";
+import { GRADABLE_REVIEW } from "@/lib/calibration/queue";
 import { AdminHeader } from "@/components/admin/header";
+import { UrlCell } from "@/components/admin/url-cell";
 import {
   ArrowRight,
   ListChecks,
   Mail,
   MessageSquare,
   AlertTriangle,
+  ClipboardCheck,
 } from "lucide-react";
 
 function startOfMonthUtc(d = new Date()): Date {
@@ -80,6 +83,17 @@ export default async function AdminOverviewPage() {
         failureKind: true,
       },
     }),
+  ]);
+
+  const [ungradedThisWeek, openRoundGrades] = await Promise.all([
+    prisma.review.count({
+      where: {
+        ...GRADABLE_REVIEW,
+        createdAt: { gte: weekStart },
+        OR: [{ grade: null }, { grade: { status: "draft" } }],
+      },
+    }),
+    prisma.adminGrade.count({ where: { round: { status: "open" } } }),
   ]);
 
   const feedbackPositivePct =
@@ -167,6 +181,17 @@ export default async function AdminOverviewPage() {
             body="Every submitted review, including status, inferred seniority, overall rating, and cost. Click a row to open the finished report."
           />
           <AdminCard
+            href="/admin/calibrate"
+            icon={<ClipboardCheck className="size-5" />}
+            title="Calibrate the agent"
+            lede={
+              ungradedThisWeek > 0
+                ? `${ungradedThisWeek} to grade this week · ${openRoundGrades} graded this round`
+                : `All caught up · ${openRoundGrades} graded this round`
+            }
+            body="Grade each review as a quiz — was the UI craft score fair, did PROVE miss the research? Close the round to get a brief for improving the prompt."
+          />
+          <AdminCard
             href="/admin/errors"
             icon={<AlertTriangle className="size-5" />}
             title="Errors"
@@ -248,13 +273,13 @@ export default async function AdminOverviewPage() {
                   >
                     {new Date(row.createdAt).toISOString().slice(0, 10)}
                   </span>
-                  <Link
-                    href={`/r/${row.id}`}
-                    className="min-w-0 flex-1 truncate text-[14px] underline-offset-4 hover:underline"
-                    style={{ color: "var(--on-surface)" }}
-                  >
-                    {row.portfolioUrl.replace(/^https?:\/\//, "")}
-                  </Link>
+                  <div className="min-w-0 flex-1 text-[14px]">
+                    <UrlCell
+                      url={row.portfolioUrl}
+                      href={`/r/${row.id}`}
+                      maxWidth="100%"
+                    />
+                  </div>
                   <StatusChip
                     status={row.status}
                     failureKind={row.failureKind}

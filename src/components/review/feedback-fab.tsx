@@ -20,7 +20,7 @@ export function FeedbackFab() {
       type="button"
       onClick={onClick}
       aria-label="Give feedback"
-      className="fixed right-7 bottom-7 z-[45] inline-flex h-[60px] cursor-pointer items-center gap-3 border-0 px-6 text-[15px] font-bold transition-transform whitespace-nowrap hover:-translate-y-[3px] hover:scale-[1.02] active:translate-y-0 active:scale-[.98]"
+      className="rf-feedback-fab fixed right-7 bottom-7 z-[45] inline-flex h-[60px] cursor-pointer items-center gap-3 border-0 px-6 text-[15px] font-bold transition-transform whitespace-nowrap hover:-translate-y-[3px] hover:scale-[1.02] active:translate-y-0 active:scale-[.98]"
       style={{
         background: "var(--pop-pink)",
         color: "var(--pop-pink-ink)",

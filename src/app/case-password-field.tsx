@@ -38,6 +38,7 @@ export function CasePasswordField() {
       </label>
 
       {enabled && (
+        <>
         <input
           id={inputId}
           name="casePassword"
@@ -62,6 +63,11 @@ export function CasePasswordField() {
             textAlign: "left",
           }}
         />
+        <p className="text-[12.5px]" style={{ color: "var(--ink-soft)" }}>
+          Stored encrypted. Only the Roastfolio team sees it, to double-check
+          your review.
+        </p>
+        </>
       )}
     </div>
   );

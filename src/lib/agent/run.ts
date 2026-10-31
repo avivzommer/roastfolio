@@ -15,9 +15,11 @@
 import path from "node:path";
 import { prisma } from "../db";
 import type { Seniority } from "../types";
-import { crawlPortfolio } from "./crawler";
+import { crawlPortfolio, isPasswordGatePage } from "./crawler";
 import { generateReview } from "./llm";
-import type { HeatLevel } from "./prompt";
+import { PROMPT_VERSION, type HeatLevel } from "./prompt";
+import { toCrawlSnapshot } from "./crawl-snapshot";
+import { decryptSecret } from "../secret-box";
 import { classifyError, logReviewError } from "../review-errors";
 
 function screenshotPaths(reviewId: string): {
@@ -51,18 +53,34 @@ export async function runAgent(reviewId: string): Promise<void> {
 
     phase = "crawl";
     console.log(`[agent] ${reviewId} phase=crawl starting`);
-    const providedPassword = !!row.casePassword;
+    const casePassword =
+      row.casePassword ?? decryptSecret(row.casePasswordEnc);
+    const providedPassword = !!casePassword;
     const crawl = await crawlPortfolio(row.portfolioUrl, {
       ...screenshotPaths(reviewId),
-      casePassword: row.casePassword ?? null,
+      casePassword,
     });
     console.log(
       `[agent] ${reviewId} phase=crawl done; caseStudies=${crawl.caseStudies.length}; errors=${crawl.errors.length}`,
     );
 
-    // Clear the password from the DB the moment it has served its purpose.
-    // Keeps secrets out of long-lived storage even if the LLM phase then
-    // throws or the admin panel leaks row data.
+    // Record what the agent is about to read, so the admin can grade the
+    // review against the same evidence. Saved before the LLM phase so failed
+    // reviews keep it too.
+    await prisma.review
+      .update({
+        where: { id: reviewId },
+        data: {
+          crawlSnapshot: JSON.stringify(toCrawlSnapshot(crawl, providedPassword)),
+          promptVersion: PROMPT_VERSION,
+        },
+      })
+      .catch((err) => {
+        console.warn(`[agent] ${reviewId} failed to save crawlSnapshot:`, err);
+      });
+
+    // Clear the legacy plain-text password the moment it has served its
+    // purpose. The encrypted copy (casePasswordEnc) stays for admin grading.
     if (row.casePassword) {
       await prisma.review
         .update({ where: { id: reviewId }, data: { casePassword: null } })
@@ -74,17 +92,26 @@ export async function runAgent(reviewId: string): Promise<void> {
         });
     }
 
-    const nothingExtracted =
-      crawl.homepage.text.length < 40 && crawl.caseStudies.length === 0;
-    if (nothingExtracted) {
-      const userMessage =
-        "Could not extract readable content from this portfolio.";
+    // Don't spend an LLM call when the crawl found nothing to review: no case
+    // studies, and the page is either a password gate or nearly empty.
+    const noCaseStudies = crawl.caseStudies.length === 0;
+    const homepageGated = isPasswordGatePage(crawl.homepage.text);
+    const homepageEmpty = crawl.homepage.text.length < 40;
+    if (noCaseStudies && (homepageGated || homepageEmpty)) {
+      const userMessage = homepageGated
+        ? providedPassword
+          ? "We couldn't get past the password on this page. Double-check the password, or submit your portfolio's homepage instead."
+          : "This link opens a password-protected page, so there was nothing we could read. Submit your portfolio's homepage instead, or tick “My portfolio needs a password” and add it."
+        : "We couldn't find any readable content at this link. Make sure it's your portfolio's homepage and that it's publicly accessible.";
+      // "gated" = locked and no password given: nobody, including the admin,
+      // can review it, so the calibration queue skips these.
+      const failureKind = homepageGated && !providedPassword ? "gated" : "user";
       await prisma.review.update({
         where: { id: reviewId },
         data: {
           status: "failed",
           failureReason: userMessage,
-          failureKind: "user",
+          failureKind,
         },
       });
       // Still worth logging — a run of these in a week can hint at a crawler
@@ -178,8 +205,7 @@ export async function runAgent(reviewId: string): Promise<void> {
           status: "failed",
           failureReason: `${phase}: ${message}`.slice(0, 500),
           failureKind: kind,
-          // Also wipe the password on failure — no reason to keep a secret
-          // sitting next to a dead review row.
+          // Also wipe the legacy plain-text password on failure.
           casePassword: null,
         },
       })

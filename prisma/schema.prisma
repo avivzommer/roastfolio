@@ -32,7 +32,17 @@ model Review {
   /// Optional password for gated case studies. Set at submission, cleared the
   /// moment the crawl completes so secrets don't linger in the DB.
   casePassword    String?
+  /// AES-256-GCM ciphertext of the case-study password (see secret-box.ts).
+  /// Kept so the admin can open gated work while grading the review.
+  casePasswordEnc String?
+  /// JSON snapshot of what the crawler handed the LLM — pages, text, errors.
+  /// Lets the admin grade against what the agent actually read.
+  crawlSnapshot   String?
+  /// PROMPT_VERSION the review ran on. Calibration rounds compare agreement
+  /// per version to see whether a prompt change helped.
+  promptVersion   String?
   feedback        Feedback[]
+  grade           AdminGrade?
 
   @@index([createdAt])
   @@index([status])
@@ -88,4 +98,41 @@ model Waitlist {
   notified     Boolean  @default(false)
 
   @@index([createdAt])
+}
+
+/// One batch of admin grading. Grades collect while the round is open;
+/// closing it freezes a markdown "calibration brief" that the
+/// /calibrate-agent skill turns into prompt edits.
+model CalibrationRound {
+  id             String       @id
+  openedAt       DateTime     @default(now())
+  closedAt       DateTime?
+  /// "open" | "closed" | "applied"
+  status         String       @default("open")
+  briefMarkdown  String?
+  /// PROMPT_VERSION that shipped the fixes from this round.
+  appliedVersion String?
+  grades         AdminGrade[]
+
+  @@index([status])
+}
+
+/// The admin's quiz answers for one review. One per review.
+model AdminGrade {
+  id        String            @id
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  reviewId  String            @unique
+  roundId   String?
+  /// "draft" | "submitted"
+  status    String            @default("draft")
+  /// JSON: { [questionId]: { answer, suggested?, tags?, note?, agentValue? } }
+  answers   String            @default("{}")
+  /// "yes" | "mostly" | "no" — would the admin trust this review as-is.
+  trust     String?
+  review    Review            @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  round     CalibrationRound? @relation(fields: [roundId], references: [id], onDelete: SetNull)
+
+  @@index([roundId])
+  @@index([status])
 }

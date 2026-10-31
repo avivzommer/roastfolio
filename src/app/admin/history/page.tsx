@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
 import {
@@ -10,6 +9,7 @@ import type { ReviewReport } from "@/lib/types";
 import { SENIORITY_LABEL, VERDICT_LABEL } from "@/lib/types";
 import { RatingChip } from "@/components/review/rating-chip";
 import { AdminHeader } from "@/components/admin/header";
+import { UrlCell } from "@/components/admin/url-cell";
 
 function formatDate(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -268,20 +268,14 @@ export default async function AdminHistoryPage() {
                     >
                       <Td>
                         <span
-                          className="tabular-nums"
+                          className="tabular-nums whitespace-nowrap"
                           style={{ color: "var(--on-surface-variant)" }}
                         >
                           {formatDate(row.createdAt)}
                         </span>
                       </Td>
                       <Td>
-                        <Link
-                          href={`/r/${row.id}`}
-                          className="max-w-xs truncate underline-offset-4 hover:underline"
-                          style={{ color: "var(--on-surface)" }}
-                        >
-                          {row.portfolioUrl}
-                        </Link>
+                        <UrlCell url={row.portfolioUrl} href={`/r/${row.id}`} />
                       </Td>
                       <Td>
                         {report ? (
@@ -333,7 +327,7 @@ export default async function AdminHistoryPage() {
                       </Td>
                       <Td align="right">
                         <span
-                          className="tabular-nums"
+                          className="tabular-nums whitespace-nowrap"
                           style={{ color: "var(--on-surface-variant)" }}
                         >
                           {formatCost(row.costCents)}

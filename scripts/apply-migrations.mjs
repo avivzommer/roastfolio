@@ -62,7 +62,45 @@ if (migrationDirs.length === 0) {
 
 const client = createClient({ url });
 
+// Each migration runs exactly once, tracked in _applied_migrations.
+// Re-running them on every boot was destructive: the heat-level migration
+// rebuilds Review (copy → DROP → rename), which cascade-deleted every
+// AdminGrade and Feedback row and blanked every Review column added later,
+// on each container wake.
+await client.execute(
+  `CREATE TABLE IF NOT EXISTS "_applied_migrations" ("name" TEXT NOT NULL PRIMARY KEY, "appliedAt" TEXT NOT NULL)`,
+);
+const appliedRows = await client.execute(`SELECT "name" FROM "_applied_migrations"`);
+const applied = new Set(appliedRows.rows.map((r) => String(r.name)));
+
+// One-time baseline for a database the old runner already migrated: it ran
+// every migration up to this one on every boot, so record them as applied
+// without running them again. Anything newer runs normally.
+const BASELINE_THROUGH = "20261021191356_calibration";
+if (applied.size === 0) {
+  const hasReview = await client.execute(
+    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'Review'`,
+  );
+  if (hasReview.rows.length > 0) {
+    for (const dir of migrationDirs) {
+      if (dir > BASELINE_THROUGH) continue;
+      await client.execute({
+        sql: `INSERT OR IGNORE INTO "_applied_migrations" ("name", "appliedAt") VALUES (?, ?)`,
+        args: [dir, new Date().toISOString()],
+      });
+      applied.add(dir);
+    }
+    console.log(
+      `[apply-migrations] Baselined ${applied.size} migration(s) already applied by the old runner.`,
+    );
+  }
+}
+
 for (const dir of migrationDirs) {
+  if (applied.has(dir)) {
+    console.log(`[apply-migrations] Already applied: ${dir}`);
+    continue;
+  }
   const file = join(migrationsDir, dir, "migration.sql");
   console.log(`[apply-migrations] Applying ${dir}…`);
   const sql = readFileSync(file, "utf8");
@@ -90,6 +128,10 @@ for (const dir of migrationDirs) {
       }
     }
   }
+  await client.execute({
+    sql: `INSERT OR IGNORE INTO "_applied_migrations" ("name", "appliedAt") VALUES (?, ?)`,
+    args: [dir, new Date().toISOString()],
+  });
 }
 
 console.log("[apply-migrations] ✓ All migrations applied.");

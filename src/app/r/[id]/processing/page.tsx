@@ -101,7 +101,9 @@ export default function ProcessingPage({
           >
             {phase.failureKind === "system"
               ? "Something went wrong on our end"
-              : "Review couldn’t finish"}
+              : phase.failureKind === "gated"
+                ? "This page is password-protected"
+                : "Review couldn’t finish"}
           </h1>
           <p
             className="mt-3.5 text-sm leading-relaxed"
@@ -119,7 +121,7 @@ export default function ProcessingPage({
             className="m3-btn m3-btn--primary m3-btn--lg"
             style={{ width: "fit-content", margin: "0 auto" }}
           >
-            Try another URL
+            {phase.failureKind === "gated" ? "Try again" : "Try another URL"}
           </Link>
         </div>
       </main>

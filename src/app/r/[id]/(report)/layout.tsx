@@ -7,6 +7,9 @@ import {
 } from "@/components/review/review-chrome";
 import { ScrollProgress } from "@/components/review/scroll-progress";
 import { ReviewTabs } from "@/components/review/review-tabs";
+import { isAdmin } from "@/lib/auth";
+import { loadCalibration } from "@/lib/calibration/load";
+import { CalibrationShell } from "@/components/admin/calibration-dock";
 
 /**
  * Shared chrome around every review sub-page: Summary (`/r/[id]`),
@@ -33,6 +36,8 @@ export default async function ReviewLayout({
   if (!loaded) notFound();
 
   const report = loaded.report;
+  // Admins get the calibration panel docked beside the review.
+  const calibration = (await isAdmin()) ? await loadCalibration(id) : null;
 
   // Only the Summary page is useful if the review hasn't completed or
   // failed to produce a report. Let that page handle the fallback copy;
@@ -45,37 +50,39 @@ export default async function ReviewLayout({
 
   return (
     <div style={PEACH_TOKENS as React.CSSProperties}>
-      <ScrollProgress />
-      <ReviewHeader
-        portfolioUrl={loaded.portfolioUrl}
-        createdAt={loaded.createdAt}
-        reviewId={id}
-      />
-      <div
-        className="mx-auto w-full px-4 pb-16 sm:px-6"
-        style={{ maxWidth: 1240 }}
-      >
+      <CalibrationShell data={calibration}>
+        <ScrollProgress />
+        <ReviewHeader
+          portfolioUrl={loaded.portfolioUrl}
+          createdAt={loaded.createdAt}
+          reviewId={id}
+        />
         <div
-          style={{
-            border: "1px solid var(--rule)",
-            borderRadius: 20,
-            boxShadow: "0 24px 60px -32px rgba(74, 46, 20, 0.28)",
-            overflow: "clip",
-            background: "var(--doc-bg)",
-          }}
+          className="mx-auto w-full px-4 pb-16 sm:px-6"
+          style={{ maxWidth: 1240 }}
         >
-          <div className="mx-auto max-w-[920px] px-4 pt-6 pb-10 sm:px-10 sm:pt-8 sm:pb-16">
-            {report && (
-              <ReviewTabs reviewId={id} cases={caseStudies} />
-            )}
-            <div className="mt-8">{children}</div>
-            <Footer
-              portfolioUrl={loaded.portfolioUrl}
-              createdAt={loaded.createdAt}
-            />
+          <div
+            style={{
+              border: "1px solid var(--rule)",
+              borderRadius: 20,
+              boxShadow: "0 24px 60px -32px rgba(74, 46, 20, 0.28)",
+              overflow: "clip",
+              background: "var(--doc-bg)",
+            }}
+          >
+            <div className="mx-auto max-w-[920px] px-4 pt-6 pb-10 sm:px-10 sm:pt-8 sm:pb-16">
+              {report && (
+                <ReviewTabs reviewId={id} cases={caseStudies} />
+              )}
+              <div className="mt-8">{children}</div>
+              <Footer
+                portfolioUrl={loaded.portfolioUrl}
+                createdAt={loaded.createdAt}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </CalibrationShell>
     </div>
   );
 }

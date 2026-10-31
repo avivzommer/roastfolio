@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
 import { AdminHeader } from "@/components/admin/header";
+import { UrlCell } from "@/components/admin/url-cell";
 
 function formatDate(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -125,7 +126,7 @@ export default async function AdminWaitlistPage() {
                   >
                     <Td>
                       <span
-                        className="tabular-nums"
+                        className="tabular-nums whitespace-nowrap"
                         style={{ color: "var(--on-surface-variant)" }}
                       >
                         {formatDate(row.createdAt)}
@@ -137,15 +138,7 @@ export default async function AdminWaitlistPage() {
                       </span>
                     </Td>
                     <Td>
-                      <a
-                        href={row.portfolioUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="max-w-xs truncate underline-offset-4 hover:underline"
-                        style={{ color: "var(--on-surface)" }}
-                      >
-                        {row.portfolioUrl.replace(/^https?:\/\//, "")}
-                      </a>
+                      <UrlCell url={row.portfolioUrl} />
                     </Td>
                     <Td align="right">
                       <span

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { prisma } from "./db";
 import { runAgent } from "./agent/run";
+import { encryptSecret } from "./secret-box";
 import type { Seniority, ReviewStatus } from "./types";
 import {
   clearAdminCookie,
@@ -104,6 +105,16 @@ export async function submitReview(formData: FormData) {
 
   const id = nanoid(10);
 
+  // Keep the password encrypted so the admin can open gated work while
+  // grading. Without CASE_PASSWORD_KEY we fall back to the plain column,
+  // which runAgent wipes right after the crawl.
+  const sealedPassword = casePassword ? encryptSecret(casePassword) : null;
+  if (casePassword && !sealedPassword) {
+    console.warn(
+      `[submitReview] ${id}: CASE_PASSWORD_KEY not set; password will not be kept for admin.`,
+    );
+  }
+
   await prisma.review.create({
     data: {
       id,
@@ -114,7 +125,8 @@ export async function submitReview(formData: FormData) {
       costCents: 0,
       report: null,
       ipAddress: ip,
-      casePassword: casePassword ?? null,
+      casePassword: sealedPassword ? null : (casePassword ?? null),
+      casePasswordEnc: sealedPassword,
     },
   });
 

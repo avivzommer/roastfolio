@@ -7,6 +7,7 @@ import {
   MessageSquare,
   AlertTriangle,
   LayoutDashboard,
+  ClipboardCheck,
 } from "lucide-react";
 import { logoutAdmin } from "@/lib/actions";
 
@@ -15,7 +16,8 @@ export type AdminSection =
   | "history"
   | "waitlist"
   | "feedback"
-  | "errors";
+  | "errors"
+  | "calibrate";
 
 const SECTIONS: Array<{
   key: Exclude<AdminSection, "overview">;
@@ -24,6 +26,7 @@ const SECTIONS: Array<{
   Icon: React.ComponentType<{ className?: string }>;
 }> = [
   { key: "history", href: "/admin/history", label: "Review history", Icon: ListChecks },
+  { key: "calibrate", href: "/admin/calibrate", label: "Calibrate", Icon: ClipboardCheck },
   { key: "waitlist", href: "/admin/waitlist", label: "Waitlist", Icon: Mail },
   { key: "feedback", href: "/admin/feedback", label: "Feedback", Icon: MessageSquare },
   { key: "errors", href: "/admin/errors", label: "Errors", Icon: AlertTriangle },

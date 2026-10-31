@@ -84,6 +84,11 @@ interface FirecrawlScrapeResponse {
  * Returns true when the password hasn't been applied yet and the page
  * clearly shows a "Enter password" / 401 state.
  */
+// Covers "Enter password", "Enter the password you received" (guymagen.com),
+// "Password required/protected", and invite-only wording.
+const GATE_PAGE_PHRASES =
+  /enter\s+(?:the\s+|your\s+)?password|password\s*required|password\s*protected|site\s*is\s*password|this\s*case\s*study\s*is\s*password|shared\s+by\s+invitation|password\s+you\s+received/i;
+
 function looksLikePasswordGate(
   markdown: string | undefined,
   statusCode: number | undefined,
@@ -96,12 +101,17 @@ function looksLikePasswordGate(
   // it. (avivzommer.com's per-case gates returned ~40 chars with no
   // phrase match, which the old length < 300 && hasPhrase check missed.)
   if (markdown.length < 150) return true;
-  const short = markdown.length < 300;
-  const hasPhrase =
-    /enter\s*password|password\s*required|password\s*protected|site\s*is\s*password|this\s*case\s*study\s*is\s*password/i.test(
-      markdown,
-    );
-  return short && hasPhrase;
+  return markdown.length < 300 && GATE_PAGE_PHRASES.test(markdown);
+}
+
+/**
+ * True when a crawled page is only a password gate — gate wording and little
+ * else. Looser length cap than looksLikePasswordGate because a gate page can
+ * carry a site header and footer around the form.
+ */
+export function isPasswordGatePage(markdown: string | undefined): boolean {
+  if (!markdown) return false;
+  return markdown.length < 700 && GATE_PAGE_PHRASES.test(markdown);
 }
 
 /**

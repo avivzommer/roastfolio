@@ -347,3 +347,8 @@
     bottom: -30px;
   }
 }
+/* Admin calibration panel open → hide the designer-facing feedback FAB,
+   which would otherwise cover the panel's Submit button. */
+body[data-calibrating] .rf-feedback-fab {
+  display: none;
+}
