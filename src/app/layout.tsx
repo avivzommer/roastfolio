@@ -1,84 +1,56 @@
 import type { Metadata } from "next";
 import Script from "next/script";
-import {
-  Bricolage_Grotesque,
-  IBM_Plex_Sans,
-  IBM_Plex_Mono,
-  Inter,
-  JetBrains_Mono,
-  Newsreader,
-  Press_Start_2P,
-  Source_Serif_4,
-  VT323,
-} from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+// Fonts are self-hosted (Latin subset, downloaded once from Google Fonts into
+// ./fonts) so builds never fetch them: Railway's builder kept receiving a
+// Google Fonts stylesheet that next/font/google could not parse.
+
 // Existing review-page typography (kept so the review pages don't shift).
-const plexSans = IBM_Plex_Sans({
+const plexSans = localFont({
   variable: "--font-plex-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: [{ path: "./fonts/ibm-plex-sans-400-700-normal.woff2", weight: "400 700", style: "normal" }],
   display: "swap",
 });
 
-const plexMono = IBM_Plex_Mono({
+const plexMono = localFont({
   variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  src: [
+    { path: "./fonts/ibm-plex-mono-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-600-normal.woff2", weight: "600", style: "normal" },
+  ],
   display: "swap",
 });
 
-// Roastfolio brand typography — editorial display + clean body + utility mono.
-const newsreader = Newsreader({
-  variable: "--font-newsreader",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-const inter = Inter({
+// Roastfolio brand typography — clean body + editorial display + utility mono.
+const inter = localFont({
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: [{ path: "./fonts/inter-400-700-normal.woff2", weight: "400 700", style: "normal" }],
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
   variable: "--font-jetbrains",
-  subsets: ["latin"],
-  weight: ["400", "500"],
+  src: [{ path: "./fonts/jetbrains-mono-400-500-normal.woff2", weight: "400 500", style: "normal" }],
   display: "swap",
 });
 
-const bricolage = Bricolage_Grotesque({
+const bricolage = localFont({
   variable: "--font-bricolage",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  src: [{ path: "./fonts/bricolage-grotesque-400-800-normal.woff2", weight: "400 800", style: "normal" }],
   display: "swap",
 });
 
-const pressStart = Press_Start_2P({
-  variable: "--font-press-start",
-  subsets: ["latin"],
-  weight: ["400"],
-  display: "swap",
-});
-
-const vt323 = VT323({
-  variable: "--font-vt323",
-  subsets: ["latin"],
-  weight: ["400"],
-  display: "swap",
-});
-
-// Closest free Google equivalent to Anthropic's Tiempos display.
-const sourceSerif = Source_Serif_4({
+// Closest free Google equivalent to Anthropic's Tiempos display (used by /v2).
+const sourceSerif = localFont({
   variable: "--font-source-serif",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/source-serif-4-400-700-normal.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/source-serif-4-400-700-italic.woff2", weight: "400 700", style: "italic" },
+  ],
   display: "swap",
 });
 
@@ -117,7 +89,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plexSans.variable} ${plexMono.variable} ${newsreader.variable} ${inter.variable} ${jetbrainsMono.variable} ${bricolage.variable} ${pressStart.variable} ${vt323.variable} ${sourceSerif.variable} h-full antialiased`}
+      className={`${plexSans.variable} ${plexMono.variable} ${inter.variable} ${jetbrainsMono.variable} ${bricolage.variable} ${sourceSerif.variable} h-full antialiased`}
     >
       <body className="bg-background text-foreground flex min-h-full flex-col font-sans">
         <TooltipProvider delay={200}>
