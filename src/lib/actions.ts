@@ -19,6 +19,7 @@ import {
   getClientIp,
   getMonthlyBudget,
   getRateLimit,
+  getUrlRateLimit,
 } from "./limits";
 
 const SubmitSchema = z.object({
@@ -99,6 +100,17 @@ export async function submitReview(formData: FormData) {
       redirect(
         `/?error=rate-limit&retry=${encodeURIComponent(
           formatRetryAfter(rate.retryAfterSeconds),
+        )}`,
+      );
+    }
+
+    // Same portfolio, any IP: cap roasts per URL so one site can't be
+    // re-run over and over (each run costs API tokens).
+    const urlRate = await getUrlRateLimit(portfolioUrl);
+    if (urlRate.blocked) {
+      redirect(
+        `/?error=url-limit&limit=${urlRate.limit}&retry=${encodeURIComponent(
+          formatRetryAfter(urlRate.retryAfterSeconds),
         )}`,
       );
     }
