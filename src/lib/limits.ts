@@ -218,6 +218,36 @@ export async function getUrlRateLimit(
   return { normalizedUrl, countInWindow, limit, blocked, retryAfterSeconds };
 }
 
+const DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
+
+/**
+ * Finds a roast of the same portfolio from the same IP in the last two
+ * minutes that hasn't failed. Used to absorb double taps and repeated
+ * requests: the visitor is sent to the roast already running instead of
+ * starting (and paying for) a second one.
+ */
+export async function findRecentDuplicate(
+  portfolioUrl: string,
+  ip: string,
+): Promise<{ id: string; status: string } | null> {
+  const normalizedUrl = normalizePortfolioUrl(portfolioUrl);
+  const host = normalizedUrl.split("/")[0] ?? normalizedUrl;
+  const rows = await prisma.review.findMany({
+    where: {
+      createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+      status: { not: "failed" },
+      ipAddress: ip,
+      portfolioUrl: { contains: host },
+    },
+    select: { id: true, status: true, portfolioUrl: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const hit = rows.find(
+    (r) => normalizePortfolioUrl(r.portfolioUrl) === normalizedUrl,
+  );
+  return hit ? { id: hit.id, status: hit.status } : null;
+}
+
 /** Friendly seconds → "in 23 minutes" / "in less than a minute" formatting. */
 export function formatRetryAfter(seconds: number): string {
   if (seconds <= 60) return "in less than a minute";
