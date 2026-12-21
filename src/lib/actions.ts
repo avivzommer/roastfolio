@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { prisma } from "./db";
@@ -129,6 +130,29 @@ export async function submitReview(formData: FormData) {
       casePasswordEnc: sealedPassword,
     },
   });
+
+  // Email the site owner about the new submission. `after` runs once the
+  // redirect response is sent, so the user isn't kept waiting on Resend,
+  // and Next keeps the callback alive until it finishes (unlike a bare
+  // unawaited promise). Skipped for admin test runs.
+  if (!adminBypass) {
+    after(async () => {
+      try {
+        const { sendSubmissionNotification } = await import("./email");
+        await sendSubmissionNotification({
+          reviewId: id,
+          portfolioUrl,
+          targetSeniority: inferredSeniority,
+          heatLevel,
+          hasCasePassword: Boolean(casePassword),
+          siteBaseUrl:
+            process.env.PUBLIC_BASE_URL ?? "https://roastfolio.up.railway.app",
+        });
+      } catch (err) {
+        console.error(`[submitReview] submission email failed for ${id}:`, err);
+      }
+    });
+  }
 
   // Fire and forget. The processing page polls for completion.
   // We don't await — submitReview returns immediately so the redirect happens fast.

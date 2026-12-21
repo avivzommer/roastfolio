@@ -107,6 +107,83 @@ export async function sendFeedbackNotification(
   }
 }
 
+export interface SubmissionNotification {
+  reviewId: string;
+  portfolioUrl: string;
+  targetSeniority: string; // "unspecified" when the user picked "auto"
+  heatLevel: string;
+  hasCasePassword: boolean;
+  siteBaseUrl: string; // e.g. https://roastfolio.up.railway.app
+}
+
+/**
+ * Send an email to the site owner when someone submits a portfolio for a
+ * roast. Uses the same Resend setup and recipient as the feedback alert
+ * (FEEDBACK_NOTIFY_EMAIL). Best-effort: logs and returns on any failure.
+ */
+export async function sendSubmissionNotification(
+  data: SubmissionNotification,
+): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const to = process.env.FEEDBACK_NOTIFY_EMAIL;
+  const from = process.env.EMAIL_FROM;
+
+  if (!apiKey || !to || !from) {
+    console.warn(
+      "[email] Skipping submission notification — RESEND_API_KEY, FEEDBACK_NOTIFY_EMAIL, or EMAIL_FROM is not set.",
+    );
+    return;
+  }
+
+  const reviewUrl = `${data.siteBaseUrl}/r/${data.reviewId}`;
+  const historyUrl = `${data.siteBaseUrl}/admin/history`;
+  const portfolioHost = data.portfolioUrl.replace(/^https?:\/\//, "");
+  const seniority =
+    data.targetSeniority === "unspecified" ? "auto" : data.targetSeniority;
+
+  const subject = `New roast: ${portfolioHost}`;
+
+  const textBody =
+    `Someone just submitted a portfolio to Roastfolio.\n\n` +
+    `Portfolio: ${data.portfolioUrl}\n` +
+    `Seniority: ${seniority}\n` +
+    `Heat:      ${data.heatLevel}\n` +
+    (data.hasCasePassword ? `Case study password: provided\n` : "") +
+    `\nReview:    ${reviewUrl}\n` +
+    `History:   ${historyUrl}\n`;
+
+  const htmlBody = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;line-height:1.55;color:#111;max-width:560px">
+      <p style="margin:0 0 12px;font-size:14px;color:#4A4640;text-transform:uppercase;letter-spacing:0.12em;font-weight:600">New portfolio submitted</p>
+      <h1 style="margin:0 0 20px;font-size:24px;font-weight:700"><a href="${escapeHtml(data.portfolioUrl)}" style="color:#111">${escapeHtml(portfolioHost)}</a></h1>
+      <p style="margin:0 0 4px;font-size:14px"><strong>Seniority:</strong> ${escapeHtml(seniority)}</p>
+      <p style="margin:0 0 4px;font-size:14px"><strong>Heat:</strong> ${escapeHtml(data.heatLevel)}</p>
+      ${data.hasCasePassword ? `<p style="margin:0 0 4px;font-size:14px"><strong>Case study password:</strong> provided</p>` : ""}
+      <p style="margin:16px 0 4px;font-size:14px"><strong>Review:</strong> <a href="${reviewUrl}" style="color:#111">Open in Roastfolio →</a></p>
+      <p style="margin:0 0 20px;font-size:14px"><strong>All reviews:</strong> <a href="${historyUrl}" style="color:#111">Admin history →</a></p>
+    </div>
+  `;
+
+  try {
+    const resend = new Resend(apiKey);
+    const result = await resend.emails.send({
+      from,
+      to,
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+    if (result.error) {
+      console.error("[email] Resend rejected submission notification:", result.error);
+    } else {
+      console.log(`[email] submission notification sent for ${data.reviewId}`);
+    }
+  } catch (err) {
+    // Never throw — the user's submission must still go through.
+    console.error("[email] Failed to send submission notification:", err);
+  }
+}
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
