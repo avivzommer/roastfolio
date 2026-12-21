@@ -9,6 +9,7 @@
  * Defaults can be overridden via env:
  *   MONTHLY_BUDGET_CENTS=2000  ($20)
  *   IP_RATE_LIMIT_PER_HOUR=4
+ *   URL_RATE_LIMIT_PER_MONTH=4   (roasts per portfolio URL, rolling 30 days)
  */
 
 import { headers } from "next/headers";
@@ -16,6 +17,8 @@ import { prisma } from "./db";
 
 const DEFAULT_MONTHLY_BUDGET_CENTS = 2000; // $20.00
 const DEFAULT_IP_RATE_LIMIT_PER_HOUR = 4;
+const DEFAULT_URL_RATE_LIMIT_PER_MONTH = 4;
+const URL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // rolling 30 days
 
 export function monthlyBudgetCents(): number {
   const env = Number(process.env.MONTHLY_BUDGET_CENTS);
@@ -137,11 +140,91 @@ export async function getRateLimit(ip: string): Promise<RateLimitStatus> {
   return { ip, countInLastHour, limit, blocked, retryAfterSeconds };
 }
 
+export function urlRateLimitPerMonth(): number {
+  const env = Number(process.env.URL_RATE_LIMIT_PER_MONTH);
+  return Number.isFinite(env) && env > 0
+    ? env
+    : DEFAULT_URL_RATE_LIMIT_PER_MONTH;
+}
+
+/**
+ * Reduces a portfolio URL to the part that identifies the portfolio, so
+ * `https://www.Hersh.nl/`, `http://hersh.nl` and `hersh.nl/?ref=x` all count
+ * as the same site. Keeps the path, because hosted portfolios
+ * (behance.net/name, name.notion.site/page) share a host.
+ */
+export function normalizePortfolioUrl(raw: string): string {
+  try {
+    const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const u = new URL(withScheme.trim());
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const path = u.pathname.replace(/\/+$/, "").toLowerCase();
+    return host + path;
+  } catch {
+    return raw.trim().toLowerCase();
+  }
+}
+
+export interface UrlRateLimitStatus {
+  normalizedUrl: string;
+  countInWindow: number;
+  limit: number;
+  /** True when this portfolio already has `limit` roasts in the last 30 days. */
+  blocked: boolean;
+  /** Seconds until the oldest roast in the window ages out. */
+  retryAfterSeconds: number;
+}
+
+/**
+ * Counts roasts of the same portfolio (by normalized URL, any IP) in the
+ * last 30 days. Failed runs don't count, so a crash doesn't use up a slot.
+ */
+export async function getUrlRateLimit(
+  portfolioUrl: string,
+): Promise<UrlRateLimitStatus> {
+  const limit = urlRateLimitPerMonth();
+  const normalizedUrl = normalizePortfolioUrl(portfolioUrl);
+  const host = normalizedUrl.split("/")[0] ?? normalizedUrl;
+  const since = new Date(Date.now() - URL_WINDOW_MS);
+
+  // Narrow by host in SQL, then match the full normalized URL in JS so
+  // scheme / www / trailing-slash / query variants are caught.
+  const candidates = await prisma.review.findMany({
+    where: {
+      createdAt: { gte: since },
+      status: { not: "failed" },
+      portfolioUrl: { contains: host },
+    },
+    select: { portfolioUrl: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const rows = candidates.filter(
+    (r) => normalizePortfolioUrl(r.portfolioUrl) === normalizedUrl,
+  );
+
+  const countInWindow = rows.length;
+  const blocked = countInWindow >= limit;
+  let retryAfterSeconds = 0;
+  if (blocked) {
+    // The (count - limit + 1)th oldest roast has to age out before a slot frees.
+    const freeing = rows[countInWindow - limit];
+    if (freeing) {
+      retryAfterSeconds = Math.max(
+        0,
+        Math.ceil((freeing.createdAt.getTime() + URL_WINDOW_MS - Date.now()) / 1000),
+      );
+    }
+  }
+  return { normalizedUrl, countInWindow, limit, blocked, retryAfterSeconds };
+}
+
 /** Friendly seconds → "in 23 minutes" / "in less than a minute" formatting. */
 export function formatRetryAfter(seconds: number): string {
   if (seconds <= 60) return "in less than a minute";
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
   const hours = Math.round(minutes / 60);
-  return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+  if (hours < 24) return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+  const days = Math.ceil(hours / 24);
+  return `in ${days} day${days === 1 ? "" : "s"}`;
 }

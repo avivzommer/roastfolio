@@ -20,6 +20,7 @@ const TOKENS: React.CSSProperties = {
 function formatLandingError(
   code: string | undefined,
   retry: string | undefined,
+  limit: string | undefined,
 ): string | null {
   if (!code) return null;
   if (code === "budget") {
@@ -27,6 +28,11 @@ function formatLandingError(
   }
   if (code === "rate-limit") {
     return `You've reached the per-hour review limit. Try again ${retry ?? "in less than an hour"}.`;
+  }
+  if (code === "url-limit") {
+    const n = Number(limit);
+    const times = Number.isFinite(n) && n > 0 ? `${n} times` : "the maximum number of times";
+    return `This portfolio has already been roasted ${times} in the last 30 days. You can roast it again ${retry ?? "later this month"}.`;
   }
   return code;
 }
@@ -37,13 +43,14 @@ export default async function LandingPage({
   searchParams: Promise<{
     error?: string;
     retry?: string;
+    limit?: string;
     waitlisted?: string;
     waitlistError?: string;
     closed?: string;
   }>;
 }) {
   const sp = await searchParams;
-  const errorMessage = formatLandingError(sp.error, sp.retry);
+  const errorMessage = formatLandingError(sp.error, sp.retry, sp.limit);
   const waitlistError = sp.waitlistError ?? null;
   const waitlistSuccess = sp.waitlisted === "1";
 
