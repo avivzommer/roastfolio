@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   LayoutDashboard,
   ClipboardCheck,
+  HardDrive,
 } from "lucide-react";
 import { logoutAdmin } from "@/lib/actions";
 
@@ -17,7 +18,8 @@ export type AdminSection =
   | "waitlist"
   | "feedback"
   | "errors"
-  | "calibrate";
+  | "calibrate"
+  | "storage";
 
 const SECTIONS: Array<{
   key: Exclude<AdminSection, "overview">;
@@ -30,6 +32,7 @@ const SECTIONS: Array<{
   { key: "waitlist", href: "/admin/waitlist", label: "Waitlist", Icon: Mail },
   { key: "feedback", href: "/admin/feedback", label: "Feedback", Icon: MessageSquare },
   { key: "errors", href: "/admin/errors", label: "Errors", Icon: AlertTriangle },
+  { key: "storage", href: "/admin/storage", label: "Storage", Icon: HardDrive },
 ];
 
 /**
