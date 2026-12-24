@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useFormStatus } from "react-dom";
 
 const FIRE_DURATION_MS = 2100;
 const AUTOPLAY_DELAY_MS = 1200;
@@ -20,6 +21,10 @@ const AUTOPLAY_DELAY_MS = 1200;
  * replay the animation.
  */
 export function RoastCTA() {
+  // True from the first tap until the redirect lands. Disabling the button
+  // stops a second tap from queuing a second submission (each one is a
+  // separate, paid roast).
+  const { pending } = useFormStatus();
   const [playKey, setPlayKey] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hasPlayed, setHasPlayed] = useState(false);
@@ -74,6 +79,8 @@ export function RoastCTA() {
       )}
       <button
         type="submit"
+        disabled={pending}
+        aria-disabled={pending}
         onClick={() => setPlaying(false)}
         className="inline-flex items-center justify-center whitespace-nowrap transition-transform hover:-translate-y-[1px]"
         style={{
@@ -86,10 +93,11 @@ export function RoastCTA() {
           borderRadius: 12,
           paddingInline: 30,
           paddingBlock: 18,
-          cursor: "pointer",
+          cursor: pending ? "progress" : "pointer",
+          opacity: pending ? 0.7 : 1,
         }}
       >
-        Roast it
+        {pending ? "Roasting…" : "Roast it"}
       </button>
     </span>
   );

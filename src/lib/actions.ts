@@ -20,6 +20,7 @@ import {
   getMonthlyBudget,
   getRateLimit,
   getUrlRateLimit,
+  findRecentDuplicate,
 } from "./limits";
 
 const SubmitSchema = z.object({
@@ -88,6 +89,21 @@ export async function submitReview(formData: FormData) {
   const adminBypass = await isAdmin();
 
   const ip = await getClientIp();
+
+  // A double tap (or a repeated request) arrives as a second submission a
+  // second later. Send it to the roast that's already running instead of
+  // starting another one, which would cost a run and use up a monthly slot.
+  const duplicate = await findRecentDuplicate(portfolioUrl, ip);
+  if (duplicate) {
+    console.log(
+      `[submitReview] duplicate of ${duplicate.id} from ${ip}; not starting a new roast`,
+    );
+    redirect(
+      duplicate.status === "completed"
+        ? `/r/${duplicate.id}`
+        : `/r/${duplicate.id}/processing`,
+    );
+  }
 
   if (!adminBypass) {
     const budget = await getMonthlyBudget();
