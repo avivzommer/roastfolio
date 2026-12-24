@@ -21,6 +21,7 @@ import { PROMPT_VERSION, type HeatLevel } from "./prompt";
 import { toCrawlSnapshot } from "./crawl-snapshot";
 import { decryptSecret } from "../secret-box";
 import { classifyError, logReviewError } from "../review-errors";
+import { autoCleanupIfDue } from "../screenshot-cleanup";
 
 function screenshotPaths(reviewId: string): {
   screenshotDir: string;
@@ -59,6 +60,10 @@ export async function runAgent(reviewId: string): Promise<void> {
       return;
     }
     console.log(`[agent] ${reviewId} loaded row url=${row.portfolioUrl}`);
+
+    // Free old screenshots before writing new ones (at most daily, or now if
+    // the volume is nearly full). Best-effort: never blocks the roast.
+    await autoCleanupIfDue();
 
     phase = "crawl";
     console.log(`[agent] ${reviewId} phase=crawl starting`);

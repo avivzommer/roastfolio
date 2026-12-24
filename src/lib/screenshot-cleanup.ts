@@ -13,7 +13,7 @@
  * Everything else is kept.
  */
 
-import { readdir, rm, stat, statfs } from "node:fs/promises";
+import { readdir, rm, stat, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "./db";
 
@@ -133,4 +133,65 @@ export function formatBytes(n: number): string {
   if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
   if (n >= 1024) return `${Math.round(n / 1024)} KB`;
   return `${n} B`;
+}
+
+// ---------------------------------------------------------------------------
+// Automatic cleanup
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MARKER = path.join(SCREENSHOT_ROOT, ".last-auto-cleanup");
+
+/** Days of screenshots the automatic cleanup keeps (SCREENSHOT_KEEP_DAYS, default 30). */
+export function autoKeepDays(): number {
+  const env = Number(process.env.SCREENSHOT_KEEP_DAYS);
+  return Number.isInteger(env) && env >= 7 ? env : 30;
+}
+
+/** Off only when AUTO_SCREENSHOT_CLEANUP is set to "off". */
+export function autoCleanupEnabled(): boolean {
+  return (process.env.AUTO_SCREENSHOT_CLEANUP ?? "").toLowerCase() !== "off";
+}
+
+/** When the automatic cleanup last ran, or null if it never has. */
+export async function lastAutoCleanup(): Promise<Date | null> {
+  try {
+    return (await stat(MARKER)).mtime;
+  } catch {
+    return null;
+  }
+}
+
+let running: Promise<void> | null = null;
+
+/**
+ * Runs the same cleanup as the Storage page, keeping autoKeepDays() of
+ * screenshots, at most once a day, or straight away when the volume is more
+ * than 80% full. Called at the start of each roast, so it runs while the app
+ * is awake and before new screenshots are written. Never throws.
+ */
+export async function autoCleanupIfDue(): Promise<void> {
+  if (!autoCleanupEnabled()) return;
+  if (running) return running;
+  running = (async () => {
+    try {
+      const last = await lastAutoCleanup();
+      const disk = await diskInfo();
+      const nearlyFull =
+        !!disk && disk.sizeBytes > 0 && disk.freeBytes / disk.sizeBytes < 0.2;
+      const due = !last || Date.now() - last.getTime() > DAY_MS;
+      if (!due && !nearlyFull) return;
+      const days = autoKeepDays();
+      const { removed, freedBytes } = await runCleanup(days);
+      await writeFile(MARKER, new Date().toISOString()).catch(() => {});
+      console.log(
+        `[storage] auto cleanup (${nearlyFull ? "nearly full" : "daily"}) kept ${days} days; removed=${removed} freed=${formatBytes(freedBytes)}`,
+      );
+    } catch (err) {
+      console.error("[storage] auto cleanup failed:", err);
+    } finally {
+      running = null;
+    }
+  })();
+  return running;
 }
