@@ -1,7 +1,13 @@
 import { redirect } from "next/navigation";
 import { isAdmin } from "@/lib/auth";
 import { AdminHeader } from "@/components/admin/header";
-import { formatBytes, planCleanup } from "@/lib/screenshot-cleanup";
+import {
+  autoCleanupEnabled,
+  autoKeepDays,
+  formatBytes,
+  lastAutoCleanup,
+  planCleanup,
+} from "@/lib/screenshot-cleanup";
 import { deleteOldScreenshots } from "./actions";
 
 const DAY_CHOICES = [14, 30, 60, 90];
@@ -27,7 +33,7 @@ export default async function AdminStoragePage({
   const sp = await searchParams;
   const parsed = Number(sp.days);
   const days = Number.isInteger(parsed) && parsed >= 7 && parsed <= 3650 ? parsed : 30;
-  const plan = await planCleanup(days);
+  const [plan, lastAuto] = await Promise.all([planCleanup(days), lastAutoCleanup()]);
 
   const byReason = (r: keyof typeof REASON_LABEL) => {
     const list = plan.remove.filter((f) => f.reason === r);
@@ -69,6 +75,11 @@ export default async function AdminStoragePage({
           </div>
           <p className="mt-2 text-[14px]" style={{ color: "var(--on-surface-variant)" }}>
             {plan.folders} roasts have screenshots, using {formatBytes(plan.totalBytes)}. When this fills up, new roasts fail.
+          </p>
+          <p className="mt-2 text-[14px]" style={{ color: "var(--on-surface-variant)" }}>
+            {autoCleanupEnabled()
+              ? `Automatic cleanup keeps the last ${autoKeepDays()} days and removes failed roasts, once a day or sooner when storage passes 80%. ${lastAuto ? `Last ran ${lastAuto.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "It hasn't run yet; it runs with the next roast."}`
+              : "Automatic cleanup is off."}
           </p>
         </section>
 
