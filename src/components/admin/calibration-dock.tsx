@@ -24,6 +24,8 @@ import {
   NOTES_SECTION_ID,
   PROBLEM_TAGS,
   completion,
+  accessStopped,
+  accessOnly,
   sectionKey,
   stanceOf,
   type Answer,
@@ -160,6 +162,11 @@ function CalibrationPanel({
     (q) => (answers[q.id] as Answer | undefined)?.answer,
   ).length;
   const trustAnswered = !!(answers.trust as Answer | undefined)?.answer;
+  // When the agent read the wrong pages, nothing past Access can be judged:
+  // hide the rest and let the grade go in without "Would you trust it?".
+  const stopped = accessStopped(answers);
+  const canSubmit = trustAnswered || stopped;
+  const shownSections = stopped ? sections.filter((s) => s.id === "access") : sections;
 
   // Debounced autosave — every change persists as a draft.
   useEffect(() => {
@@ -224,7 +231,10 @@ function CalibrationPanel({
     setSubmitError(null);
     startSubmit(async () => {
       try {
-        const { nextId } = await submitGrade(reviewId, answers);
+        const { nextId } = await submitGrade(
+          reviewId,
+          stopped ? accessOnly(answers) : answers,
+        );
         router.push(nextId ? `/r/${nextId}?calibrate=1` : "/admin/calibrate");
       } catch {
         setSubmitError("Couldn't submit. Your draft is saved — try again.");
@@ -281,6 +291,7 @@ function CalibrationPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <SiteBlock meta={meta} snapshot={snapshot} />
 
+        {!stopped && (
         <button
           type="button"
           onClick={agreeRest}
@@ -290,8 +301,9 @@ function CalibrationPanel({
           <CheckCheck className="size-4" />
           Agree with the rest
         </button>
+        )}
 
-        {sections.map((s) => (
+        {shownSections.map((s) => (
           <section key={s.id} className="mt-5">
             <h3
               className="mb-2 text-[10.5px] font-bold tracking-wider uppercase"
@@ -313,6 +325,12 @@ function CalibrationPanel({
             </ul>
           </section>
         ))}
+
+        {stopped && (
+          <p className="mt-3 text-[12.5px]" style={{ color: "var(--on-surface-variant)" }}>
+            The agent didn&apos;t read the right pages, so there&apos;s nothing else to grade. Add a note if it helps, then submit.
+          </p>
+        )}
 
         {/* Review-level tags + note */}
         <section className="mt-5 pb-2">
@@ -378,7 +396,7 @@ function CalibrationPanel({
         <div className="flex items-center gap-3">
           <span className="min-w-0 flex-1 text-[12px]" style={{ color: submitError ? "var(--rt-needswork)" : "var(--on-surface-variant)" }}>
             {submitError ??
-              (!trustAnswered
+              (!canSubmit
                 ? "Answer “Would you trust it?” to submit."
                 : saveState === "saving"
                   ? "Saving…"
@@ -393,13 +411,13 @@ function CalibrationPanel({
           <button
             type="button"
             onClick={submit}
-            disabled={!trustAnswered || submitting}
+            disabled={!canSubmit || submitting}
             className="inline-flex h-10 items-center rounded-full px-5 text-[13.5px] font-bold"
             style={{
               background: "var(--m3-primary)",
               color: "var(--m3-on-primary)",
-              opacity: !trustAnswered || submitting ? 0.45 : 1,
-              cursor: !trustAnswered || submitting ? "not-allowed" : "pointer",
+              opacity: !canSubmit || submitting ? 0.45 : 1,
+              cursor: !canSubmit || submitting ? "not-allowed" : "pointer",
             }}
           >
             {submitting ? "Submitting…" : initialStatus === "submitted" ? "Resubmit & next" : "Submit & next"}

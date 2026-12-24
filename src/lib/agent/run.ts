@@ -37,6 +37,15 @@ function screenshotPaths(reviewId: string): {
   };
 }
 
+/**
+ * Fewest case studies the crawl must open before a roast runs. Defaults to 1;
+ * set MIN_CASE_STUDIES=0 to allow homepage-only roasts again.
+ */
+function minCaseStudies(): number {
+  const env = Number(process.env.MIN_CASE_STUDIES);
+  return Number.isInteger(env) && env >= 0 ? env : 1;
+}
+
 export async function runAgent(reviewId: string): Promise<void> {
   const start = Date.now();
   let phase = "load";
@@ -92,20 +101,27 @@ export async function runAgent(reviewId: string): Promise<void> {
         });
     }
 
-    // Don't spend an LLM call when the crawl found nothing to review: no case
-    // studies, and the page is either a password gate or nearly empty.
+    // Don't spend an LLM call when the crawl found too little to review: a
+    // password gate, a nearly empty page, or fewer case studies than the
+    // minimum (by default, none at all). A roast built on the homepage alone
+    // reads as a verdict on work the agent never saw.
     const noCaseStudies = crawl.caseStudies.length === 0;
     const homepageGated = isPasswordGatePage(crawl.homepage.text);
     const homepageEmpty = crawl.homepage.text.length < 40;
-    if (noCaseStudies && (homepageGated || homepageEmpty)) {
-      const userMessage = homepageGated
-        ? providedPassword
-          ? "We couldn't get past the password on this page. Double-check the password, or submit your portfolio's homepage instead."
-          : "This link opens a password-protected page, so there was nothing we could read. Submit your portfolio's homepage instead, or tick “My portfolio needs a password” and add it."
-        : "We couldn't find any readable content at this link. Make sure it's your portfolio's homepage and that it's publicly accessible.";
+    const tooFewCaseStudies = crawl.caseStudies.length < minCaseStudies();
+    if ((noCaseStudies && (homepageGated || homepageEmpty)) || tooFewCaseStudies) {
+      const userMessage =
+        noCaseStudies && homepageGated
+          ? providedPassword
+            ? "We couldn't get past the password on this page. Double-check the password, or submit your portfolio's homepage instead."
+            : "This link opens a password-protected page, so there was nothing we could read. Submit your portfolio's homepage instead, or tick “My portfolio needs a password” and add it."
+          : noCaseStudies && homepageEmpty
+            ? "We couldn't find any readable content at this link. Make sure it's your portfolio's homepage and that it's publicly accessible."
+            : "We couldn't open enough of your case studies to give a fair roast. Make sure each project links to its own page that anyone can open, then try again.";
       // "gated" = locked and no password given: nobody, including the admin,
       // can review it, so the calibration queue skips these.
-      const failureKind = homepageGated && !providedPassword ? "gated" : "user";
+      const failureKind =
+        noCaseStudies && homepageGated && !providedPassword ? "gated" : "user";
       await prisma.review.update({
         where: { id: reviewId },
         data: {
