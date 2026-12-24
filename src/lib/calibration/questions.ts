@@ -444,8 +444,33 @@ export function stanceOf(q: Question, answer: string | undefined): Stance | null
   return q.options.find((opt) => opt.value === answer)?.stance ?? null;
 }
 
+/**
+ * Access answers that leave nothing else to judge: the agent read the wrong
+ * pages, hit a gate, or the site is broken. The rest of the grade is skipped.
+ */
+export const ACCESS_STOP_ANSWERS = new Set([
+  "missed_case_studies",
+  "blocked_gate",
+  "site_broken",
+]);
+
+export function accessStopped(answers: GradeAnswers): boolean {
+  const a = (answers["access.sawSite"] as Answer | undefined)?.answer;
+  return !!a && ACCESS_STOP_ANSWERS.has(a);
+}
+
+/** Only the parts of a grade that still count once access stopped it. */
+export function accessOnly(answers: GradeAnswers): GradeAnswers {
+  const out: GradeAnswers = {};
+  for (const [k, v] of Object.entries(answers)) {
+    if (k.startsWith("access.") || k === sectionKey(NOTES_SECTION_ID)) out[k] = v;
+  }
+  return out;
+}
+
 /** Share of questions answered, 0–1. */
 export function completion(sections: Section[], answers: GradeAnswers): number {
+  if (accessStopped(answers)) return 1;
   const qs = allQuestions(sections);
   if (qs.length === 0) return 0;
   const done = qs.filter((q) => (answers[q.id] as Answer | undefined)?.answer).length;
