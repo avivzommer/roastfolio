@@ -5,6 +5,7 @@ import {
   autoCleanupEnabled,
   autoKeepDays,
   formatBytes,
+  largeFileBytes,
   lastAutoCleanup,
   planCleanup,
 } from "@/lib/screenshot-cleanup";
@@ -78,7 +79,7 @@ export default async function AdminStoragePage({
           </p>
           <p className="mt-2 text-[14px]" style={{ color: "var(--on-surface-variant)" }}>
             {autoCleanupEnabled()
-              ? `Automatic cleanup keeps the last ${autoKeepDays()} days and removes failed roasts, once a day or sooner when storage passes 80%. ${lastAuto ? `Last ran ${lastAuto.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "It hasn't run yet; it runs with the next roast."}`
+              ? `Automatic cleanup keeps the last ${autoKeepDays()} days and removes failed roasts and single screenshots over ${Math.round(largeFileBytes() / 1024 / 1024)} MB after a day, once a day or sooner when storage passes 80%. ${lastAuto ? `Last ran ${lastAuto.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "It hasn't run yet; it runs with the next roast."}`
               : "Automatic cleanup is off."}
           </p>
         </section>
@@ -114,10 +115,15 @@ export default async function AdminStoragePage({
                   </tr>
                 );
               })}
+              <tr style={{ borderTop: "1px solid var(--outline-variant)" }}>
+                <td className="py-2">Single screenshots over {Math.round(largeFileBytes() / 1024 / 1024)} MB, older than a day</td>
+                <td className="py-2 tabular-nums">{plan.largeFiles.length}</td>
+                <td className="py-2 tabular-nums">{formatBytes(plan.largeBytes)}</td>
+              </tr>
               <tr style={{ borderTop: "1.5px solid var(--on-surface)" }}>
                 <td className="py-2 font-bold">Total</td>
-                <td className="py-2 font-bold tabular-nums">{plan.remove.length}</td>
-                <td className="py-2 font-bold tabular-nums">{formatBytes(plan.removeBytes)}</td>
+                <td className="py-2 font-bold tabular-nums">{plan.remove.length + plan.largeFiles.length}</td>
+                <td className="py-2 font-bold tabular-nums">{formatBytes(plan.removeBytes + plan.largeBytes)}</td>
               </tr>
             </tbody>
           </table>
@@ -125,12 +131,12 @@ export default async function AdminStoragePage({
             Keeps {plan.keepFolders} roasts from after {plan.cutoff.toISOString().slice(0, 10)}. Reports of deleted roasts still open, without their screenshots. This can&apos;t be undone.
           </p>
 
-          {plan.remove.length > 0 && (
+          {plan.remove.length + plan.largeFiles.length > 0 && (
             <form action={deleteOldScreenshots} className="mt-5 flex flex-wrap items-center gap-3 text-[14px]">
               <input type="hidden" name="days" value={days} />
               <label className="flex items-center gap-2">
                 <input type="checkbox" name="confirm" />
-                Delete {plan.remove.length} folders ({formatBytes(plan.removeBytes)}) for good
+                Delete {plan.remove.length} folders and {plan.largeFiles.length} large screenshots ({formatBytes(plan.removeBytes + plan.largeBytes)}) for good
               </label>
               <button type="submit" className="m3-btn" style={{ borderColor: "var(--rt-needswork)" }}>
                 Delete

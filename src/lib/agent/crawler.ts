@@ -28,6 +28,11 @@ const SCRAPE_TIMEOUT_MS = 90_000;
 // portion before sending to the LLM, which keeps hero + above-the-fold
 // context (where UI craft is judged) and discards infinite-scroll tails.
 const MAX_SCREENSHOT_HEIGHT = 7_500;
+// Claude also rejects an image whose base64 is over 10 MB (and some API
+// paths cap at 5 MB). Busy, photo-heavy pages can produce PNGs past that, so
+// the copy sent to the LLM is re-encoded as JPEG and scaled down until its
+// raw size fits this budget (base64 adds a third, so ~4.8 MB on the wire).
+const MAX_LLM_IMAGE_BYTES = 3_600_000;
 
 export interface CrawlOptions {
   /** If set, screenshots are written here as PNG files. */
@@ -43,8 +48,10 @@ export interface CrawledPage {
   url: string;
   title: string;
   text: string;
-  /** Base64 PNG, for sending to LLM. */
+  /** Base64 image for the LLM (PNG, or JPEG when the PNG was too big). */
   screenshotBase64: string;
+  /** Media type of screenshotBase64. */
+  screenshotMediaType?: "image/png" | "image/jpeg";
   /** Public URL path (e.g. /screenshots/abc/homepage.png) when saved. */
   screenshotPath?: string;
 }
@@ -189,8 +196,12 @@ async function persistScreenshot(
   screenshotUrl: string | undefined,
   label: string,
   options: CrawlOptions,
-): Promise<{ base64: string; publicPath?: string }> {
-  if (!screenshotUrl) return { base64: "" };
+): Promise<{
+  base64: string;
+  mediaType: "image/png" | "image/jpeg";
+  publicPath?: string;
+}> {
+  if (!screenshotUrl) return { base64: "", mediaType: "image/png" };
 
   const res = await fetch(screenshotUrl);
   if (!res.ok) {
@@ -231,7 +242,41 @@ async function persistScreenshot(
     }
   }
 
-  return { base64: llmBuffer.toString("base64"), publicPath };
+  const fitted = await fitForLlm(llmBuffer, label);
+  return { base64: fitted.buffer.toString("base64"), mediaType: fitted.mediaType, publicPath };
+}
+
+/**
+ * Keeps the LLM copy of a screenshot under MAX_LLM_IMAGE_BYTES. Small PNGs
+ * pass through untouched; bigger ones become JPEGs, scaled down step by step
+ * until they fit. The copy on disk is never changed here.
+ */
+export async function fitForLlm(
+  png: Buffer,
+  label: string,
+): Promise<{ buffer: Buffer; mediaType: "image/png" | "image/jpeg" }> {
+  if (png.length <= MAX_LLM_IMAGE_BYTES) return { buffer: png, mediaType: "image/png" };
+  const meta = await sharp(png).metadata();
+  const width = meta.width ?? 1920;
+  const steps: { maxWidth: number; quality: number }[] = [
+    { maxWidth: 1600, quality: 82 },
+    { maxWidth: 1280, quality: 75 },
+    { maxWidth: 1024, quality: 68 },
+    { maxWidth: 800, quality: 60 },
+  ];
+  let out: Buffer = png;
+  for (const step of steps) {
+    out = await sharp(png)
+      .resize({ width: Math.min(width, step.maxWidth), withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: step.quality, mozjpeg: true })
+      .toBuffer();
+    if (out.length <= MAX_LLM_IMAGE_BYTES) break;
+  }
+  console.log(
+    `[crawl:${label}] screenshot ${Math.round(png.length / 1e5) / 10} MB too big for the LLM → JPEG ${Math.round(out.length / 1e5) / 10} MB`,
+  );
+  return { buffer: out, mediaType: "image/jpeg" };
 }
 
 async function scrapePage(
@@ -268,6 +313,7 @@ async function scrapePage(
       title,
       text,
       screenshotBase64: shot.base64,
+      screenshotMediaType: shot.mediaType,
       screenshotPath: shot.publicPath,
     },
     links: data.links ?? [],

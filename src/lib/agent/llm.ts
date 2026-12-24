@@ -98,7 +98,7 @@ async function runReal(
       type: "image",
       source: {
         type: "base64",
-        media_type: "image/png",
+        media_type: p.screenshotMediaType ?? "image/png",
         data: p.screenshotBase64,
       },
     });
