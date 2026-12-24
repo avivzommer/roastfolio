@@ -31,6 +31,9 @@ export interface CleanupPlan {
   totalBytes: number;
   remove: { id: string; bytes: number; reason: FolderReason }[];
   removeBytes: number;
+  /** Single oversized screenshots, over a day old, in folders that are kept. */
+  largeFiles: { id: string; file: string; bytes: number }[];
+  largeBytes: number;
   keepFolders: number;
   disk: { sizeBytes: number; freeBytes: number } | null;
 }
@@ -44,6 +47,28 @@ async function folderBytes(dir: string): Promise<number> {
     else if (e.isFile()) total += (await stat(p)).size;
   }
   return total;
+}
+
+/** Screenshots bigger than this (SCREENSHOT_LARGE_MB, default 5) are kept for a day only. */
+export function largeFileBytes(): number {
+  const env = Number(process.env.SCREENSHOT_LARGE_MB);
+  return (Number.isFinite(env) && env >= 1 ? env : 5) * 1024 * 1024;
+}
+const LARGE_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SAFE_FILE = /^[A-Za-z0-9_.-]{1,80}\.png$/;
+
+async function oldLargeFiles(dir: string): Promise<{ file: string; bytes: number }[]> {
+  const limit = largeFileBytes();
+  const out: { file: string; bytes: number }[] = [];
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const e of entries) {
+    if (!e.isFile() || !SAFE_FILE.test(e.name)) continue;
+    const st = await stat(path.join(dir, e.name));
+    if (st.size > limit && Date.now() - st.mtimeMs > LARGE_FILE_MAX_AGE_MS) {
+      out.push({ file: e.name, bytes: st.size });
+    }
+  }
+  return out;
 }
 
 async function diskInfo(): Promise<CleanupPlan["disk"]> {
@@ -77,8 +102,10 @@ export async function planCleanup(days: number): Promise<CleanupPlan> {
   const byId = new Map(rows.map((r) => [r.id, r]));
 
   const remove: CleanupPlan["remove"] = [];
+  const largeFiles: CleanupPlan["largeFiles"] = [];
   let totalBytes = 0;
   let removeBytes = 0;
+  let largeBytes = 0;
   for (const name of names) {
     const bytes = await folderBytes(path.join(SCREENSHOT_ROOT, name)).catch(() => 0);
     totalBytes += bytes;
@@ -90,6 +117,12 @@ export async function planCleanup(days: number): Promise<CleanupPlan> {
     if (reason) {
       remove.push({ id: name, bytes, reason });
       removeBytes += bytes;
+    } else {
+      const big = await oldLargeFiles(path.join(SCREENSHOT_ROOT, name)).catch(() => []);
+      for (const f of big) {
+        largeFiles.push({ id: name, ...f });
+        largeBytes += f.bytes;
+      }
     }
   }
 
@@ -100,6 +133,8 @@ export async function planCleanup(days: number): Promise<CleanupPlan> {
     totalBytes,
     remove,
     removeBytes,
+    largeFiles,
+    largeBytes,
     keepFolders: names.length - remove.length,
     disk: await diskInfo(),
   };
@@ -122,6 +157,18 @@ export async function runCleanup(days: number): Promise<{ removed: number; freed
       freedBytes += f.bytes;
     } catch (err) {
       console.error(`[storage] could not delete ${f.id}:`, err);
+    }
+  }
+  for (const f of plan.largeFiles) {
+    if (!SAFE_NAME.test(f.id) || !SAFE_FILE.test(f.file)) continue;
+    const file = path.join(SCREENSHOT_ROOT, f.id, f.file);
+    if (path.dirname(path.dirname(file)) !== SCREENSHOT_ROOT) continue;
+    try {
+      await rm(file, { force: true });
+      removed += 1;
+      freedBytes += f.bytes;
+    } catch (err) {
+      console.error(`[storage] could not delete ${f.id}/${f.file}:`, err);
     }
   }
   console.log(`[storage] cleanup days=${days} removed=${removed} freed=${freedBytes}B`);
