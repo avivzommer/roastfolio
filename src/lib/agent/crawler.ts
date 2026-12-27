@@ -17,6 +17,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import {
+  CLICK_DISCOVERY_BUDGET_MS,
+  CLICK_DISCOVERY_READ_SCRIPT,
+  CLICK_DISCOVERY_SCRIPT,
+  parseClickDiscovery,
+} from "./click-discovery";
 
 const FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape";
 const MAX_CASE_STUDIES = 5;
@@ -67,7 +73,8 @@ type FirecrawlAction =
   | { type: "wait"; milliseconds: number }
   | { type: "click"; selector: string }
   | { type: "write"; text: string }
-  | { type: "press"; key: string };
+  | { type: "press"; key: string }
+  | { type: "executeJavascript"; script: string };
 
 interface FirecrawlScrapeResponse {
   success?: boolean;
@@ -80,6 +87,9 @@ interface FirecrawlScrapeResponse {
       sourceURL?: string;
       url?: string;
       statusCode?: number;
+    };
+    actions?: {
+      javascriptReturns?: unknown[];
     };
   };
   error?: string;
@@ -138,7 +148,7 @@ function passwordActions(password: string): FirecrawlAction[] {
 
 async function callFirecrawl(
   url: string,
-  opts: { withActions?: FirecrawlAction[] } = {},
+  opts: { withActions?: FirecrawlAction[]; formats?: unknown[] } = {},
 ): Promise<FirecrawlScrapeResponse> {
   const apiKey = process.env.FIRECRAWL_API_KEY;
   if (!apiKey) {
@@ -149,7 +159,7 @@ async function callFirecrawl(
     // Firecrawl v2 moved screenshot options inside the formats array (as an
     // object entry) and no longer accepts a top-level `screenshotOptions`
     // key. Keeping the plain-string entries for markdown + links.
-    formats: [
+    formats: opts.formats ?? [
       "markdown",
       "links",
       { type: "screenshot", fullPage: true },
@@ -322,6 +332,29 @@ async function scrapePage(
   };
 }
 
+/**
+ * One extra Firecrawl call (links only, no screenshot) that clicks the
+ * homepage's project cards inside the browser and returns where they lead.
+ * See click-discovery.ts.
+ */
+async function discoverClickedLinks(
+  homepageUrl: string,
+  unlock: FirecrawlAction[],
+) {
+  console.log(`[crawl] no case-study links; clicking project cards on ${homepageUrl}`);
+  const result = await callFirecrawl(homepageUrl, {
+    formats: ["links"],
+    withActions: [
+      ...unlock,
+      { type: "wait", milliseconds: 1500 },
+      { type: "executeJavascript", script: CLICK_DISCOVERY_SCRIPT },
+      { type: "wait", milliseconds: CLICK_DISCOVERY_BUDGET_MS + 1000 },
+      { type: "executeJavascript", script: CLICK_DISCOVERY_READ_SCRIPT },
+    ],
+  });
+  return parseClickDiscovery(result.data?.actions?.javascriptReturns);
+}
+
 export async function crawlPortfolio(
   url: string,
   options: CrawlOptions = {},
@@ -401,6 +434,35 @@ export async function crawlPortfolio(
       }
     }
   }
+  // Click fallback. Some portfolios open case studies with a click handler
+  // (a <button> that calls the router) and have no <a href> to follow, so
+  // the link list is empty. One more scrape clicks the project cards and
+  // records where each would have gone.
+  if (caseStudyUrls.length === 0) {
+    try {
+      const clicked = await discoverClickedLinks(
+        homepageUrl,
+        siteWasGated && options.casePassword
+          ? passwordActions(options.casePassword)
+          : [],
+      );
+      const fakeMarkdown = clicked
+        .map((c) => `[${c.text.replace(/[\[\]]/g, " ")}](${c.url})`)
+        .join("\n");
+      caseStudyUrls = pickCaseStudyUrls(
+        clicked.map((c) => c.url),
+        homepageUrl,
+        fakeMarkdown,
+      );
+      console.log(
+        `[crawl] click discovery: ${clicked.length} click target(s), ${caseStudyUrls.length} candidate(s)`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[crawl] click discovery failed: ${msg.slice(0, 140)}`);
+    }
+  }
+
   console.log(
     `[crawl] final candidate list: ${caseStudyUrls.length} url(s): ${caseStudyUrls.slice(0, MAX_CASE_STUDIES).join(", ")}`,
   );
@@ -569,16 +631,26 @@ export function pickCaseStudyUrls(
       continue;
     }
 
-    // Only same-host, non-asset, non-anchor links.
+    // Only same-host, non-asset, non-anchor links. A hash route (#/work/x,
+    // used by single-page apps with a hash router) is a page, not an anchor,
+    // so it is judged by its route path.
     if (u.host !== baseHost) continue;
-    if (u.hash) continue;
-    if (FILE_EXT.test(u.pathname)) continue;
-    if (NEGATIVE_PATH.test(u.pathname)) continue;
+    const route = hashRoute(u);
+    if (u.hash && !route) continue;
+    const pagePath = route ?? u.pathname;
+    if (FILE_EXT.test(pagePath)) continue;
+    if (NEGATIVE_PATH.test(pagePath)) continue;
     const normalizedPath = u.pathname.replace(/\/$/, "") || "/";
-    if (normalizedPath === homepagePath) continue;
+    const normalizedRoute = route ? route.replace(/\/$/, "") || "/" : null;
+    if (
+      normalizedPath === homepagePath &&
+      (normalizedRoute === null || normalizedRoute === "/")
+    ) {
+      continue;
+    }
 
-    // Dedupe by normalized URL (host + path, no query/hash).
-    const key = `${u.host}${normalizedPath}`;
+    // Dedupe by normalized URL (host + path + hash route, no query).
+    const key = `${u.host}${normalizedPath}${normalizedRoute ? `#${normalizedRoute}` : ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -587,7 +659,7 @@ export function pickCaseStudyUrls(
     const linkText = extractLinkText(markdown, raw);
 
     const score = scoreCandidate({
-      path: u.pathname,
+      path: pagePath,
       text: linkText,
       // Firecrawl's response gives us URLs but not nearby DOM — set these
       // false and rely on path + text signals, which are the strongest ones.
@@ -667,22 +739,37 @@ export function findIndexPageUrl(
       continue;
     }
     if (u.host !== baseHost) continue;
-    if (u.hash) continue;
+    const route = hashRoute(u);
+    if (u.hash && !route) continue;
     const normalizedPath = u.pathname.replace(/\/$/, "") || "/";
-    if (normalizedPath === homepagePath) continue;
-    if (INDEX_PATHS.test(u.pathname)) {
+    if (!route && normalizedPath === homepagePath) continue;
+    if (INDEX_PATHS.test(route ?? u.pathname)) {
       return raw;
     }
   }
   return undefined;
 }
 
-/** Canonicalize a URL for Set comparisons: no hash, no trailing slash. */
+/**
+ * The route of a hash-router URL ("#/work/x" or "#!/work/x" → "/work/x"),
+ * without its query. Null for a plain in-page anchor (#about) or no hash.
+ */
+export function hashRoute(u: URL): string | null {
+  const m = u.hash.match(/^#!?(\/[^?]*)/);
+  return m ? m[1] : null;
+}
+
+/**
+ * Canonicalize a URL for Set comparisons: no trailing slash, no plain anchor.
+ * A hash route is kept, since it names a different page.
+ */
 function normalizeUrl(raw: string): string {
   try {
     const u = new URL(raw);
     const path = u.pathname.replace(/\/$/, "") || "/";
-    return `${u.origin}${path}`;
+    const route = hashRoute(u);
+    const routePart = route ? `#${route.replace(/\/$/, "") || "/"}` : "";
+    return `${u.origin}${path}${routePart === "#/" ? "" : routePart}`;
   } catch {
     return raw;
   }
